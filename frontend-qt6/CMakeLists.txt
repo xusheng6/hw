@@ -328,6 +328,35 @@ target_include_directories(hedgewars PRIVATE
     ${SDL2_MIXER_INCLUDE_DIRS}
 )
 
+if(APPLE)
+    enable_language(OBJC OBJCXX)
+    target_sources(hedgewars PRIVATE
+        util/platform/CocoaInitializer.mm
+        util/platform/M3Panel.mm
+        util/platform/M3InstallController.m
+        util/platform/NSWorkspace_RBAdditions.m
+    )
+    find_library(iokit_framework NAMES IOKit)
+    target_link_libraries(hedgewars PRIVATE
+        ${iokit_framework}
+        "-framework Foundation"
+        "-framework AppKit"
+    )
+
+    if(SKIPBUNDLE)
+        #development build running from build/bin: the .app expects
+        #../Resources/Data and a sibling hwengine, which only a full bundle
+        #install provides - wire them up with symlinks instead
+        add_custom_command(TARGET hedgewars POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:hedgewars>/Resources"
+            COMMAND ${CMAKE_COMMAND} -E rm -f "$<TARGET_BUNDLE_CONTENT_DIR:hedgewars>/Resources/Data"
+            COMMAND ${CMAKE_COMMAND} -E create_symlink "${CMAKE_SOURCE_DIR}/share/hedgewars/Data" "$<TARGET_BUNDLE_CONTENT_DIR:hedgewars>/Resources/Data"
+            COMMAND ${CMAKE_COMMAND} -E rm -f "$<TARGET_FILE_DIR:hedgewars>/hwengine"
+            COMMAND ${CMAKE_COMMAND} -E create_symlink "${EXECUTABLE_OUTPUT_PATH}/hwengine" "$<TARGET_FILE_DIR:hedgewars>/hwengine"
+        )
+    endif()
+endif()
+
 target_link_libraries(hedgewars
     PRIVATE
         Qt::Core
