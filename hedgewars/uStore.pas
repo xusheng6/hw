@@ -503,16 +503,18 @@ for ii:= Low(TSprite) to High(TSprite) do
                 if (ii in [sprSky, sprSkyL, sprSkyR, sprHorizont, sprHorizontL, sprHorizontR]) then
                     begin
                     Texture:= Surface2Tex(tmpsurf, true);
-                    Texture^.Scale:= 2
+                    if Texture <> nil then
+                        Texture^.Scale:= 2
                     end
                 else
                     begin
                     Texture:= Surface2Tex(tmpsurf, false);
                     // HACK: We should include some sprite attribute to define the texture wrap directions
-                    if ((ii = sprWater) or (ii = sprSDWater)) and ((cReducedQuality and (rq2DWater or rqClampLess)) = 0) then
+                    if (not cOnlyStats) and ((ii = sprWater) or (ii = sprSDWater)) and ((cReducedQuality and (rq2DWater or rqClampLess)) = 0) then
                         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
                     end;
-                glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_PRIORITY, priority);
+                if not cOnlyStats then
+                    glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_PRIORITY, priority);
 // This should maybe be flagged. It wastes quite a bit of memory.
                 if not reload then
                     begin
@@ -1402,6 +1404,7 @@ end;
 
 procedure SetSkyColor(r, g, b: real);
 begin
+    if cOnlyStats then exit;
     RenderSetClearColor(r, g, b, 0.99)
 end;
 
