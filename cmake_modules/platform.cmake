@@ -59,8 +59,12 @@ if(APPLE)
             message("*** Only one architecture in CMAKE_OSX_ARCHITECTURES is supported, picking the first one ***")
         endif()
     elseif(CMAKE_SIZEOF_VOID_P MATCHES "8")
-        #if that variable is not set check if we are on x86_64 and if so force it, else use default
-        add_flag_prepend(CMAKE_Pascal_FLAGS -Px86_64)
+        #if that variable is not set check the host architecture and force it, else use default
+        if(CMAKE_SYSTEM_PROCESSOR MATCHES "arm64|aarch64")
+            add_flag_prepend(CMAKE_Pascal_FLAGS -Paarch64)
+        else()
+            add_flag_prepend(CMAKE_Pascal_FLAGS -Px86_64)
+        endif()
     endif()
 
     #CMAKE_OSX_SYSROOT is set at the system version we are supposed to build on

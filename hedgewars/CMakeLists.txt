@@ -133,12 +133,18 @@ if(APPLE AND (NOT BUILD_ENGINE_LIBRARY))
     add_flag_append(CMAKE_Pascal_FLAGS "-k-framework -kCocoa")
     add_flag_append(CMAKE_Pascal_FLAGS "-k-framework -kOpenGL")
 
+    #so @rpath dylibs next to the executable are found (SKIPBUNDLE builds)
+    add_flag_append(CMAKE_Pascal_FLAGS "-k-rpath -k@executable_path")
+
     #set the correct library or framework style depending on the main SDL
-    string(FIND "${SDL2_LIBRARIES}" "dylib" sdl_framework)
+    string(FIND "${SDL2_LIBRARIES}" "framework" sdl_framework)
     if(${sdl_framework} GREATER -1)
-        add_flag_append(CMAKE_Pascal_FLAGS "-k-lsdl2 -k-lsdl2_image -k-lsdl2_mixer -k-lsdl2_ttf -k-lsdl2_net")
-    else()
         add_flag_append(CMAKE_Pascal_FLAGS "-k-framework -kSDL2 -k-framework -kSDL2_image -k-framework -kSDL2_mixer -k-framework -kSDL2_net -k-framework -kSDL2_net -k-framework -kSDL2_ttf")
+    else()
+        if(SDL2_LIBDIR)
+            add_flag_append(CMAKE_Pascal_FLAGS "-k-L${SDL2_LIBDIR} -Fl${SDL2_LIBDIR}")
+        endif()
+        add_flag_append(CMAKE_Pascal_FLAGS "-k-lsdl2 -k-lsdl2_image -k-lsdl2_mixer -k-lsdl2_ttf -k-lsdl2_net")
     endif()
 endif()
 

@@ -57,10 +57,18 @@ set(CMAKE_INSTALL_RPATH_USE_LINK_PATH FALSE)
 
 if(APPLE)
     #@rpath mangling
-    set(CMAKE_INSTALL_RPATH "@executable_path/../Frameworks")
-    #install_name_tool for libraries
-    set(CMAKE_BUILD_WITH_INSTALL_NAME_DIR TRUE)
-    set(CMAKE_INSTALL_NAME_DIR "@executable_path/../Frameworks")
+    if(SKIPBUNDLE)
+        #development build meant to run from build/bin, where executables
+        #and dylibs live side by side (no .app Frameworks dir)
+        set(CMAKE_INSTALL_RPATH "@executable_path;@executable_path/../../..")
+        set(CMAKE_BUILD_WITH_INSTALL_NAME_DIR TRUE)
+        set(CMAKE_INSTALL_NAME_DIR "@rpath")
+    else()
+        set(CMAKE_INSTALL_RPATH "@executable_path/../Frameworks")
+        #install_name_tool for libraries
+        set(CMAKE_BUILD_WITH_INSTALL_NAME_DIR TRUE)
+        set(CMAKE_INSTALL_NAME_DIR "@executable_path/../Frameworks")
+    endif()
 # should this be a separate if block like so
 #if(NOT APPLE AND NOT (${CMAKE_INSTALL_PREFIX} MATCHES "/usr"))
 # there were some conditions here that implied not setting the RPATH if installed to /usr 
