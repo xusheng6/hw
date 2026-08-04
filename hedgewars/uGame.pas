@@ -81,7 +81,7 @@ if GameType <> gmtRecord then
     begin
     if cOnlyStats and (GameType = gmtLocal) then
         // headless local game (bot training/benchmarking): no realtime pacing
-        Lag:= 2500
+        Lag:= 10000
     else if Lag > 100 then
         Lag:= 100
     else if (GameType = gmtSave) or (fastUntilLag and (GameType = gmtNet)) or fastForward then
@@ -118,7 +118,9 @@ while (GameState <> gsExit) and (i <= Lag) and allOK do
     begin
     // headless bot mode: freeze simulation while an externally controlled
     // (BotLevel = 0) hog awaits commands, unless the driver granted sim time
-    if cOnlyStats and (GameType = gmtLocal) and (not CurrentTeam^.ExtDriven)
+    // (not in --lua-test mode, whose scripts drive human-level hogs directly)
+    if cOnlyStats and (GameType = gmtLocal) and (not cTestLua)
+       and (not CurrentTeam^.ExtDriven)
        and (CurrentHedgehog <> nil) and (CurrentHedgehog^.BotLevel = 0) then
         begin
         if botStepBudget <= 0 then

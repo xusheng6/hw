@@ -1037,15 +1037,17 @@ chunk:= 'X';
 SendIPCRaw(@chunk[0], 2)
 end;
 
-// 'botaim <x> <y>': run the classical bazooka solver against target (x, y)
-// for the current hog and report (score, angle, power, predicted impact).
-// Angle sign encodes direction (negative = left), magnitude is hog Angle.
+// 'botaim <x> <y> [b|g]': run the classical solver (bazooka or grenade)
+// against target (x, y) for the current hog and report (score, angle,
+// power, timer, predicted impact). Angle sign encodes direction
+// (negative = left), magnitude is hog Angle.
 procedure chBotAim(var s: shortstring);
-var str2: shortstring;
+var str2, str3: shortstring;
     tx, ty, score: LongInt;
     targ: TTarget;
     ap: TAttackParams;
     buf: ansistring;
+    grenade: boolean;
 begin
 if (CurrentHedgehog = nil) or (CurrentHedgehog^.Gear = nil) then
     begin
@@ -1053,8 +1055,10 @@ if (CurrentHedgehog = nil) or (CurrentHedgehog^.Gear = nil) then
     exit
     end;
 SplitBySpace(s, str2);
+SplitBySpace(str2, str3);
 tx:= StrToInt(s);
 ty:= StrToInt(str2);
+grenade:= (Length(str3) > 0) and (str3[1] = 'g');
 
 aiWindSpeed:= hwFloat2Float(cWindSpeed);
 aiGravityf:= cGravityf;
@@ -1072,12 +1076,16 @@ targ.Radius:= cHHRadius;
 targ.matters:= true;
 
 FillChar(ap, sizeof(ap), 0);
-score:= TestBazooka(CurrentHedgehog^.Gear, targ, 1, ap, 0);
+if grenade then
+    score:= TestGrenade(CurrentHedgehog^.Gear, targ, 1, ap, 0)
+else
+    score:= TestBazooka(CurrentHedgehog^.Gear, targ, 1, ap, 0);
 ThinkingHH:= nil;
 
 buf:= '{"score":' + IntToStr(score)
     + ',"angle":' + IntToStr(ap.Angle)
     + ',"power":' + IntToStr(ap.Power)
+    + ',"time":' + IntToStr(ap.Time)
     + ',"explx":' + IntToStr(ap.ExplX)
     + ',"exply":' + IntToStr(ap.ExplY) + '}';
 sendIpcJson(buf)
