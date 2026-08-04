@@ -80,6 +80,12 @@ class EngineGame:
         self._state_buf = b""
         self.state = None  # last parsed dumpstate JSON
         self._user_dir = tempfile.mkdtemp(prefix="hwuser_")
+        # Demo recording: config stream + engine-echoed synced commands,
+        # in engine demo-file framing. Written by save_demo().
+        self.record = bytearray()
+        # message types we consume; everything else is a synced echo that
+        # belongs in the demo (mirrors the frontend's default-branch append)
+        self._handled_msgs = set("C?!iqQEsbVvW~Hm" + "xX")
 
     # -- wire helpers ------------------------------------------------------
 
@@ -151,8 +157,14 @@ class EngineGame:
     def handle_message(self, m):
         """Dispatch one engine->frontend message. Override/extend in subclasses."""
         cmd = chr(m[0]) if m else ""
+        if cmd and cmd not in self._handled_msgs:
+            self.record += msg(m)
         if cmd == "C":
-            self.send(*self.config_messages())
+            cfg = self.config_messages()
+            self.send(*cfg)
+            for c in cfg:
+                c = "TD" if c == "TL" else c
+                self.record += msg(c)
         elif cmd == "?":
             self.send("!")
         elif cmd == "i":
@@ -176,6 +188,10 @@ class EngineGame:
 
     def request_state(self):
         self.send("edumpstate")
+
+    def save_demo(self, path):
+        with open(path, "wb") as f:
+            f.write(self.record)
 
     def run(self, max_seconds=300, on_state=None, state_interval=None):
         """Run until game end; returns stats list.
