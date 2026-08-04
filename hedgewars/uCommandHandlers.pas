@@ -28,6 +28,7 @@ procedure freeModule;
 implementation
 uses uCommands, uTypes, uVariables, uIO, uDebug, uConsts, uScript, uUtils, SDLh, uWorld, uRandom, uCaptions
     , uVisualGearsList, uGearsHedgehog, uChat, uRust, uFloat, uAmmos
+    , uAIMisc, uAIAmmoTests
      {$IFDEF USE_VIDEO_RECORDING}, uVideoRec {$ENDIF};
 
 var cTagsMasks : array[0..15] of byte = (7, 0, 0, 0, 0, 4, 5, 6, 15, 8, 8, 8, 8, 12, 13, 14);
@@ -1019,6 +1020,69 @@ begin
 inc(botStepBudget, StrToInt(s))
 end;
 
+// send a JSON payload over IPC in 'x' chunks with an 'X' terminator
+procedure sendIpcJson(const buf: ansistring);
+var chunk: shortstring;
+    i, tot: LongInt;
+begin
+i:= 1;
+tot:= Length(buf);
+while i <= tot do
+    begin
+    chunk:= 'x' + copy(buf, i, 250);
+    SendIPCRaw(@chunk[0], Length(chunk) + 1);
+    inc(i, 250)
+    end;
+chunk:= 'X';
+SendIPCRaw(@chunk[0], 2)
+end;
+
+// 'botaim <x> <y>': run the classical bazooka solver against target (x, y)
+// for the current hog and report (score, angle, power, predicted impact).
+// Angle sign encodes direction (negative = left), magnitude is hog Angle.
+procedure chBotAim(var s: shortstring);
+var str2: shortstring;
+    tx, ty, score: LongInt;
+    targ: TTarget;
+    ap: TAttackParams;
+    buf: ansistring;
+begin
+if (CurrentHedgehog = nil) or (CurrentHedgehog^.Gear = nil) then
+    begin
+    sendIpcJson('{"error":"no current hog"}');
+    exit
+    end;
+SplitBySpace(s, str2);
+tx:= StrToInt(s);
+ty:= StrToInt(str2);
+
+aiWindSpeed:= hwFloat2Float(cWindSpeed);
+aiGravityf:= cGravityf;
+// FillTargets/FillBonuses expect the AI's ThinkingHH to be the acting hog
+ThinkingHH:= CurrentHedgehog^.Gear;
+FillTargets;
+FillBonuses(false);
+
+FillChar(targ, sizeof(targ), 0);
+targ.Point.X:= tx;
+targ.Point.Y:= ty;
+targ.Kind:= gtHedgehog;
+targ.Score:= 1;
+targ.Radius:= cHHRadius;
+targ.matters:= true;
+
+FillChar(ap, sizeof(ap), 0);
+score:= TestBazooka(CurrentHedgehog^.Gear, targ, 1, ap, 0);
+ThinkingHH:= nil;
+
+buf:= '{"score":' + IntToStr(score)
+    + ',"angle":' + IntToStr(ap.Angle)
+    + ',"power":' + IntToStr(ap.Power)
+    + ',"explx":' + IntToStr(ap.ExplX)
+    + ',"exply":' + IntToStr(ap.ExplY) + '}';
+sendIpcJson(buf)
+end;
+
 procedure chDumpState(var s: shortstring);
 var buf: ansistring;
     ws: shortstring;
@@ -1026,8 +1090,6 @@ var buf: ansistring;
     gear: PGear;
     at: TAmmoType;
     first: boolean;
-    chunk: shortstring;
-    i, tot: LongInt;
 begin
 s:= s; // avoid compiler hint
 str(cWindSpeedf:0:6, ws);
@@ -1120,17 +1182,7 @@ while gear <> nil do
     gear:= gear^.NextGear
     end;
 buf:= buf + ']}';
-
-i:= 1;
-tot:= Length(buf);
-while i <= tot do
-    begin
-    chunk:= 'x' + copy(buf, i, 250);
-    SendIPCRaw(@chunk[0], Length(chunk) + 1);
-    inc(i, 250)
-    end;
-chunk:= 'X';
-SendIPCRaw(@chunk[0], 2)
+sendIpcJson(buf)
 end;
 
 procedure initModule;
@@ -1159,6 +1211,7 @@ begin
     RegisterVariable('spectate', @chFastUntilLag   , false);
     RegisterVariable('dumpstate', @chDumpState    , true );
     RegisterVariable('botstep' , @chBotStep       , true );
+    RegisterVariable('botaim'  , @chBotAim        , true );
     RegisterVariable('capture' , @chCapture      , true );
     RegisterVariable('rotmask' , @chRotateMask   , true );
     RegisterVariable('rottags' , @chRotateTags   , true );
