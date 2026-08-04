@@ -79,7 +79,10 @@ if (not CurrentTeam^.ExtDriven) then
 
 if GameType <> gmtRecord then
     begin
-    if Lag > 100 then
+    if cOnlyStats and (GameType = gmtLocal) then
+        // headless local game (bot training/benchmarking): no realtime pacing
+        Lag:= 2500
+    else if Lag > 100 then
         Lag:= 100
     else if (GameType = gmtSave) or (fastUntilLag and (GameType = gmtNet)) or fastForward then
         Lag:= 2500;
@@ -113,6 +116,15 @@ PlayNextVoice;
 i:= 1;
 while (GameState <> gsExit) and (i <= Lag) and allOK do
     begin
+    // headless bot mode: freeze simulation while an externally controlled
+    // (BotLevel = 0) hog awaits commands, unless the driver granted sim time
+    if cOnlyStats and (GameType = gmtLocal) and (not CurrentTeam^.ExtDriven)
+       and (CurrentHedgehog <> nil) and (CurrentHedgehog^.BotLevel = 0) then
+        begin
+        if botStepBudget <= 0 then
+            break;
+        dec(botStepBudget)
+        end;
     if not CurrentTeam^.ExtDriven then
         begin
         if CurrentHedgehog^.BotLevel <> 0 then

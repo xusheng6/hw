@@ -86,6 +86,7 @@ var
     SpeedStart      : LongWord;
 
     fastUntilLag    : boolean;
+    botStepBudget   : LongInt; // sim-ms an external bot driver has granted (headless bot mode)
     fastForward     : boolean;
     fastScrolling   : boolean;
     autoCameraOn    : boolean;
@@ -3016,6 +3017,7 @@ begin
     isForceMission  := false;
     SpeedStart      := 0;
     fastUntilLag    := false;
+    botStepBudget   := 0;
     fastForward     := false;
     fastScrolling   := false;
     autoCameraOn    := true;

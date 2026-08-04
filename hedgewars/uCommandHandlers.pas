@@ -27,7 +27,7 @@ procedure freeModule;
 
 implementation
 uses uCommands, uTypes, uVariables, uIO, uDebug, uConsts, uScript, uUtils, SDLh, uWorld, uRandom, uCaptions
-    , uVisualGearsList, uGearsHedgehog, uChat, uRust
+    , uVisualGearsList, uGearsHedgehog, uChat, uRust, uFloat, uAmmos
      {$IFDEF USE_VIDEO_RECORDING}, uVideoRec {$ENDIF};
 
 var cTagsMasks : array[0..15] of byte = (7, 0, 0, 0, 0, 4, 5, 6, 15, 8, 8, 8, 8, 12, 13, 14);
@@ -984,6 +984,155 @@ begin
   isShowGearInfo:= not isShowGearInfo;
 end;
 
+// Dump game state as JSON over IPC, chunked into 'x' messages and
+// terminated by a single 'X' message. Used by external bot drivers.
+// ('x'/'X' are otherwise unused in the IPC protocol.)
+function jsonStr(const s: shortstring): ansistring;
+var i: LongInt;
+begin
+jsonStr:= '"';
+for i:= 1 to Length(s) do
+    if (s[i] = '"') or (s[i] = '\') then
+        jsonStr:= jsonStr + '\' + s[i]
+    else if s[i] >= #32 then
+        jsonStr:= jsonStr + s[i];
+jsonStr:= jsonStr + '"'
+end;
+
+function gearKindName(kind: TGearType): shortstring;
+begin
+case kind of
+    gtMine:       gearKindName:= 'mine';
+    gtAirMine:    gearKindName:= 'airmine';
+    gtSMine:      gearKindName:= 'smine';
+    gtCase:       gearKindName:= 'case';
+    gtExplosives: gearKindName:= 'barrel';
+    gtDynamite:   gearKindName:= 'dynamite';
+    gtTarget:     gearKindName:= 'target';
+else
+    gearKindName:= 'other' + IntToStr(ord(kind))
+end
+end;
+
+procedure chBotStep(var s: shortstring);
+begin
+inc(botStepBudget, StrToInt(s))
+end;
+
+procedure chDumpState(var s: shortstring);
+var buf: ansistring;
+    ws: shortstring;
+    t, h: LongInt;
+    gear: PGear;
+    at: TAmmoType;
+    first: boolean;
+    chunk: shortstring;
+    i, tot: LongInt;
+begin
+s:= s; // avoid compiler hint
+str(cWindSpeedf:0:6, ws);
+buf:= '{"ticks":' + IntToStr(GameTicks)
+    + ',"waterline":' + IntToStr(cWaterLine)
+    + ',"wind":' + ws
+    + ',"turntimeleft":' + IntToStr(TurnTimeLeft)
+    + ',"leftx":' + IntToStr(LeftX)
+    + ',"rightx":' + IntToStr(RightX)
+    + ',"topy":' + IntToStr(topY);
+
+if CurrentTeam <> nil then
+    begin
+    buf:= buf + ',"currentteam":' + jsonStr(CurrentTeam^.TeamName);
+    if CurrentHedgehog <> nil then
+        begin
+        buf:= buf + ',"currenthogbotlevel":' + IntToStr(CurrentHedgehog^.BotLevel);
+        if CurrentHedgehog^.Gear <> nil then
+            begin
+            buf:= buf + ',"currenthog":' + jsonStr(CurrentHedgehog^.Name)
+                + ',"currenthogangle":' + IntToStr(CurrentHedgehog^.Gear^.Angle)
+                + ',"currenthogdir":' + IntToStr(hwSign(CurrentHedgehog^.Gear^.dX))
+                + ',"currentammo":' + IntToStr(ord(CurrentHedgehog^.CurAmmoType));
+            if (CurrentHedgehog^.Gear^.State and gstHHDriven) <> 0 then
+                buf:= buf + ',"hogdriven":true'
+            else
+                buf:= buf + ',"hogdriven":false'
+            end
+        end
+    end;
+buf:= buf + ',"readytimeleft":' + IntToStr(ReadyTimeLeft)
+    + ',"botstepbudget":' + IntToStr(botStepBudget);
+
+buf:= buf + ',"teams":[';
+for t:= 0 to Pred(TeamsCount) do
+    with TeamsArray[t]^ do
+        begin
+        if t > 0 then buf:= buf + ',';
+        buf:= buf + '{"name":' + jsonStr(TeamName)
+            + ',"color":' + IntToStr(Clan^.Color)
+            + ',"hogs":[';
+        first:= true;
+        for h:= 0 to Pred(HedgehogsNumber) do
+            with Hedgehogs[h] do
+                begin
+                if not first then buf:= buf + ',';
+                first:= false;
+                buf:= buf + '{"name":' + jsonStr(Name)
+                    + ',"botlevel":' + IntToStr(BotLevel);
+                if Gear <> nil then
+                    begin
+                    buf:= buf + ',"x":' + IntToStr(hwRound(Gear^.X))
+                        + ',"y":' + IntToStr(hwRound(Gear^.Y))
+                        + ',"health":' + IntToStr(Gear^.Health)
+                        + ',"ammo":{';
+                    at:= Low(TAmmoType);
+                    while at <= High(TAmmoType) do
+                        begin
+                        if (at <> amNothing) and (HHHasAmmo(Hedgehogs[h], at) > 0) then
+                            begin
+                            if buf[Length(buf)] <> '{' then buf:= buf + ',';
+                            buf:= buf + '"' + IntToStr(ord(at)) + '":' + IntToStr(HHHasAmmo(Hedgehogs[h], at))
+                            end;
+                        inc(at)
+                        end;
+                    buf:= buf + '}'
+                    end
+                else
+                    buf:= buf + ',"health":0';
+                buf:= buf + '}'
+                end;
+        buf:= buf + ']}'
+        end;
+buf:= buf + '],"gears":[';
+
+first:= true;
+gear:= GearsList;
+while gear <> nil do
+    begin
+    if gear^.Kind in [gtMine, gtAirMine, gtSMine, gtCase, gtExplosives, gtDynamite, gtTarget] then
+        begin
+        if not first then buf:= buf + ',';
+        first:= false;
+        buf:= buf + '{"kind":"' + gearKindName(gear^.Kind)
+            + '","x":' + IntToStr(hwRound(gear^.X))
+            + ',"y":' + IntToStr(hwRound(gear^.Y))
+            + ',"health":' + IntToStr(gear^.Health)
+            + ',"timer":' + IntToStr(gear^.Timer) + '}'
+        end;
+    gear:= gear^.NextGear
+    end;
+buf:= buf + ']}';
+
+i:= 1;
+tot:= Length(buf);
+while i <= tot do
+    begin
+    chunk:= 'x' + copy(buf, i, 250);
+    SendIPCRaw(@chunk[0], Length(chunk) + 1);
+    inc(i, 250)
+    end;
+chunk:= 'X';
+SendIPCRaw(@chunk[0], 2)
+end;
+
 procedure initModule;
 begin
 //////// Begin top sorted by freq analysis not including chatmsg
@@ -1008,6 +1157,8 @@ begin
     RegisterVariable('scriptparam', @chScriptParam, false);
     RegisterVariable('proto'   , @chCheckProto   , true );
     RegisterVariable('spectate', @chFastUntilLag   , false);
+    RegisterVariable('dumpstate', @chDumpState    , true );
+    RegisterVariable('botstep' , @chBotStep       , true );
     RegisterVariable('capture' , @chCapture      , true );
     RegisterVariable('rotmask' , @chRotateMask   , true );
     RegisterVariable('rottags' , @chRotateTags   , true );
